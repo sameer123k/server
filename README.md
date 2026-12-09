@@ -51,6 +51,17 @@ npm.cmd run build
 
 Set secure JWT secrets and real MongoDB, CORS, Razorpay, Cloudinary and email values before deployment. Do not commit `.env`.
 
+### Deploying the API to Vercel
+
+The Express app is exported from `src/index.ts` for Vercel. Configure these environment variables in the Vercel project before deploying:
+
+- `NODE_ENV=production`
+- `MONGODB_URI`: a reachable MongoDB connection string (allow Vercel's network access in your MongoDB provider)
+- `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`: separate, long random secrets
+- `CLIENT_URL`: the deployed frontend origin
+
+The `/api/health` endpoint does not require a database connection. Other `/api` endpoints connect on demand and return an API error if MongoDB is unavailable.
+
 ## Known limitations
 
 MongoDB must be running for authentication and vehicle operations. Razorpay, Cloudinary and email integrations are deliberately feature-gated until credentials are configured. The remaining trip, ledger, reporting and super-admin modules should be added using the same tenant middleware and Decimal128 accounting conventions.

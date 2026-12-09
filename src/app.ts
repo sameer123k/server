@@ -5,6 +5,7 @@ import helmet from "helmet";
 import compression from "compression";
 import rateLimit from "express-rate-limit";
 import { env } from "./config/env";
+import { connectDatabase } from "./config/database";
 import authRoutes from "./routes/authRoutes";
 import vehicleRoutes from "./routes/vehicleRoutes";
 import tripRoutes from "./routes/tripRoutes";
@@ -33,6 +34,15 @@ app.use("/api", rateLimit({
 
 app.get("/api/health", (_req, res) => {
   res.json({ success: true, data: { status: "ok", service: "transport-hisab-api" } });
+});
+
+app.use("/api", async (_req, _res, next) => {
+  try {
+    await connectDatabase();
+    next();
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.use("/api/auth", authRoutes);

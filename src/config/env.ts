@@ -5,7 +5,7 @@ const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(5000),
   CLIENT_URL: z.string().url().default("http://localhost:5173"),
-  MONGODB_URI: z.string().default("mongodb+srv://sameer123:sameer12345@cluster0.zfhqzeh.mongodb.net/"),
+  MONGODB_URI: z.string().optional(),
   JWT_ACCESS_SECRET: z.string().optional(),
   JWT_REFRESH_SECRET: z.string().optional(),
   RAZORPAY_KEY_ID: z.string().optional(),
@@ -17,6 +17,11 @@ const parsed = schema.parse(process.env);
 
 export const env = {
   ...parsed,
+  MONGODB_URI:
+    parsed.MONGODB_URI ??
+    (parsed.NODE_ENV === "production"
+      ? (() => { throw new Error("MONGODB_URI is required in production"); })()
+      : "mongodb://127.0.0.1:27017/transport-hisab"),
   JWT_ACCESS_SECRET:
     parsed.JWT_ACCESS_SECRET ??
     (parsed.NODE_ENV === "production"
