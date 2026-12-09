@@ -4,6 +4,18 @@ import { env } from "../config/env";
 import { Membership } from "../models/Membership";
 import { AppError } from "../utils/AppError";
 
+declare global {
+  namespace Express {
+    interface Request {
+      auth?: {
+        userId: string;
+        tenantId: string;
+        role: "owner" | "admin" | "accountant" | "manager" | "viewer";
+      };
+    }
+  }
+}
+
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   try {
     const token = req.cookies?.accessToken;
