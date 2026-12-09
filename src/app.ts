@@ -52,3 +52,5 @@ app.use("/api/drivers", driverRoutes);
 app.use("/api/trips", tripRoutes);
 
 app.use(errorHandler);
+
+export default app;
