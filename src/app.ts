@@ -32,6 +32,17 @@ app.use("/api", rateLimit({
   legacyHeaders: false
 }));
 
+app.get("/", (_req, res) => {
+  res.json({
+    success: true,
+    data: {
+      status: "ok",
+      service: "transport-hisab-api",
+      health: "/api/health"
+    }
+  });
+});
+
 app.get("/api/health", (_req, res) => {
   res.json({ success: true, data: { status: "ok", service: "transport-hisab-api" } });
 });
