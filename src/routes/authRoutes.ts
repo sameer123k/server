@@ -1,0 +1,270 @@
+import { Router } from "express";
+import mongoose from "mongoose";
+import { z } from "zod";
+import { Business } from "../models/Business";
+import { Membership } from "../models/Membership";
+import { User } from "../models/User";
+import { AppError } from "../utils/AppError";
+import { success } from "../utils/api";
+import {
+  createAccessToken,
+  createRefreshToken,
+  hashPassword,
+  hashRefreshToken,
+  verifyPassword,
+  verifyRefreshToken
+} from "../services/authService";
+import { env } from "../config/env";
+import { requireAuth } from "../middlewares/auth";
+
+const router = Router();
+
+const registerSchema = z.object({
+  name: z.string().min(2),
+  email: z.string().email(),
+  mobile: z.string().min(10),
+  password: z.string().min(8),
+  businessName: z.string().min(2),
+  ownerName: z.string().min(2),
+  address: z.string().optional(),
+  state: z.string().optional(),
+  city: z.string().optional(),
+  pinCode: z.string().optional(),
+  gstin: z.string().optional(),
+  businessType: z.string().optional()
+});
+
+router.post("/register", async (req, res, next) => {
+  try {
+    const input = registerSchema.parse(req.body);
+    if (await User.findOne({ email: input.email.toLowerCase() })) {
+      throw new AppError(409, "An account with this email already exists", "EMAIL_EXISTS");
+    }
+
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    try {
+      const business = await Business.create([{
+        name: input.businessName,
+        ownerName: input.ownerName,
+        mobile: input.mobile,
+        email: input.email,
+        address: input.address,
+        state: input.state,
+        city: input.city,
+        pinCode: input.pinCode,
+        gstin: input.gstin,
+        businessType: input.businessType
+      }], { session });
+
+      const user = await User.create([{
+        name: input.name,
+        email: input.email,
+        mobile: input.mobile,
+        passwordHash: await hashPassword(input.password)
+      }], { session });
+
+      await Membership.create([{
+        tenantId: business[0]._id,
+        userId: user[0]._id,
+        role: "owner"
+      }], { session });
+
+      await session.commitTransaction();
+      const accessToken = createAccessToken(String(user[0]._id), String(business[0]._id));
+      const refreshToken = createRefreshToken(String(user[0]._id), String(business[0]._id));
+      await User.updateOne({ _id: user[0]._id }, { refreshTokenHash: hashRefreshToken(refreshToken) });
+      setCookies(res, accessToken, refreshToken);
+
+      return success(res, {
+        user: { id: user[0]._id, name: user[0].name, email: user[0].email },
+        business: { id: business[0]._id, name: business[0].name },
+        role: "owner"
+      }, 201);
+    } catch (error) {
+      await session.abortTransaction();
+      throw error;
+    } finally {
+      await session.endSession();
+    }
+  } catch (error) {
+    next(error);
+  }
+});
+
+const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1)
+});
+
+const profileSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(254),
+  mobile: z.string().trim().min(10).max(20),
+  profileImage: z.string().max(700000).refine(
+    (value) => value === "" || /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value),
+    "Profile image must be a JPG, PNG or WebP data URL"
+  ),
+  businessName: z.string().trim().min(2).max(120),
+  ownerName: z.string().trim().min(2).max(100),
+  address: z.string().trim().max(200),
+  city: z.string().trim().max(80),
+  state: z.string().trim().max(80),
+  pinCode: z.string().trim().max(12),
+  gstin: z.string().trim().max(20)
+});
+
+router.patch("/profile", requireAuth, async (req, res, next) => {
+  try {
+    const input = profileSchema.parse(req.body);
+    const emailInUse = await User.findOne({
+      email: input.email.toLowerCase(),
+      _id: { $ne: req.auth!.userId }
+    }).lean();
+    if (emailInUse) {
+      throw new AppError(409, "An account with this email already exists", "EMAIL_EXISTS");
+    }
+
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const [user, business] = await Promise.all([
+          User.findById(req.auth!.userId).session(session),
+          Business.findById(req.auth!.tenantId).session(session)
+        ]);
+        if (!user || !business) {
+          throw new AppError(404, "Account profile could not be found", "PROFILE_NOT_FOUND");
+        }
+
+        user.name = input.name;
+        user.email = input.email;
+        user.mobile = input.mobile;
+        user.profileImage = input.profileImage;
+        business.name = input.businessName;
+        business.ownerName = input.ownerName;
+        business.email = input.email;
+        business.mobile = input.mobile;
+        business.address = input.address;
+        business.city = input.city;
+        business.state = input.state;
+        business.pinCode = input.pinCode;
+        business.gstin = input.gstin;
+        await user.save({ session });
+        await business.save({ session });
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    return success(res, { updated: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/login", async (req, res, next) => {
+  try {
+    const input = loginSchema.parse(req.body);
+    const user = await User.findOne({ email: input.email.toLowerCase(), isActive: true }).select("+passwordHash +refreshTokenHash");
+    if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
+      throw new AppError(401, "Invalid email or password", "INVALID_CREDENTIALS");
+    }
+
+    const membership = await Membership.findOne({ userId: user._id, isActive: true }).sort({ createdAt: 1 });
+    if (!membership) throw new AppError(403, "No active business membership", "NO_MEMBERSHIP");
+
+    const tenantId = String(membership.tenantId);
+    const accessToken = createAccessToken(String(user._id), tenantId);
+    const refreshToken = createRefreshToken(String(user._id), tenantId);
+    user.refreshTokenHash = hashRefreshToken(refreshToken);
+    user.lastLoginAt = new Date();
+    await user.save();
+    setCookies(res, accessToken, refreshToken);
+
+    const business = await Business.findById(tenantId);
+    return success(res, {
+      user: { id: user._id, name: user.name, email: user.email },
+      business: business ? { id: business._id, name: business.name } : null,
+      role: membership.role
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/refresh", async (req, res, next) => {
+  try {
+    const token = req.cookies?.refreshToken;
+    if (!token) throw new AppError(401, "Session expired", "UNAUTHORIZED");
+    const payload = await verifyRefreshToken(token);
+    const accessToken = createAccessToken(payload.sub, payload.tenantId);
+    const refreshToken = createRefreshToken(payload.sub, payload.tenantId);
+    await User.updateOne({ _id: payload.sub }, { refreshTokenHash: hashRefreshToken(refreshToken) });
+    setCookies(res, accessToken, refreshToken);
+    return success(res, { refreshed: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/logout", requireAuth, async (req, res, next) => {
+  try {
+    await User.updateOne({ _id: req.auth!.userId }, { $unset: { refreshTokenHash: 1 } });
+    res.clearCookie("accessToken");
+    res.clearCookie("refreshToken");
+    return success(res, { loggedOut: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/me", requireAuth, async (req, res, next) => {
+  try {
+    const user = await User.findById(req.auth!.userId);
+    const business = await Business.findById(req.auth!.tenantId);
+    return success(res, {
+      user: user ? {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        mobile: user.mobile,
+        profileImage: user.profileImage
+      } : null,
+      business: business ? {
+        id: business._id,
+        name: business.name,
+        ownerName: business.ownerName,
+        email: business.email,
+        mobile: business.mobile,
+        address: business.address,
+        city: business.city,
+        state: business.state,
+        pinCode: business.pinCode,
+        gstin: business.gstin
+      } : null,
+      role: req.auth!.role
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+function setCookies(res: any, accessToken: string, refreshToken: string) {
+  const secure = env.NODE_ENV === "production";
+  res.cookie("accessToken", accessToken, {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? "strict" : "lax",
+    maxAge: 15 * 60 * 1000,
+    path: "/"
+  });
+  res.cookie("refreshToken", refreshToken, {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? "strict" : "lax",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: "/api/auth"
+  });
+}
+
+export default router;
