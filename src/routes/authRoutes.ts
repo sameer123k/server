@@ -1,5 +1,6 @@
 import { Router } from "express";
 import mongoose from "mongoose";
+import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { Business } from "../models/Business";
 import { Membership } from "../models/Membership";
@@ -178,13 +179,32 @@ router.post("/login", async (req, res, next) => {
     const refreshToken = createRefreshToken(String(user._id), tenantId);
     user.refreshTokenHash = hashRefreshToken(refreshToken);
     user.lastLoginAt = new Date();
-    await user.save();
+    const [business] = await Promise.all([
+      Business.findById(tenantId),
+      user.save()
+    ]);
     setCookies(res, accessToken, refreshToken);
 
-    const business = await Business.findById(tenantId);
     return success(res, {
-      user: { id: user._id, name: user.name, email: user.email },
-      business: business ? { id: business._id, name: business.name } : null,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        mobile: user.mobile,
+        profileImage: user.profileImage
+      },
+      business: business ? {
+        id: business._id,
+        name: business.name,
+        ownerName: business.ownerName,
+        email: business.email,
+        mobile: business.mobile,
+        address: business.address,
+        city: business.city,
+        state: business.state,
+        pinCode: business.pinCode,
+        gstin: business.gstin
+      } : null,
       role: membership.role
     });
   } catch (error) {
@@ -207,11 +227,24 @@ router.post("/refresh", async (req, res, next) => {
   }
 });
 
-router.post("/logout", requireAuth, async (req, res, next) => {
+router.post("/logout", async (req, res, next) => {
   try {
-    await User.updateOne({ _id: req.auth!.userId }, { $unset: { refreshTokenHash: 1 } });
-    res.clearCookie("accessToken");
-    res.clearCookie("refreshToken");
+    const refreshToken = req.cookies?.refreshToken;
+    if (refreshToken) {
+      try {
+        const payload = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET) as { sub: string };
+        await User.updateOne(
+          { _id: payload.sub, refreshTokenHash: hashRefreshToken(refreshToken) },
+          { $unset: { refreshTokenHash: 1 } }
+        );
+      } catch (error) {
+        if (!(error instanceof jwt.JsonWebTokenError)) throw error;
+      }
+    }
+    const secure = env.NODE_ENV === "production";
+    const sameSite = secure ? "strict" : "lax";
+    res.clearCookie("accessToken", { path: "/", secure, sameSite });
+    res.clearCookie("refreshToken", { path: "/api/auth", secure, sameSite });
     return success(res, { loggedOut: true });
   } catch (error) {
     next(error);

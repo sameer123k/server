@@ -1,6 +1,6 @@
 # Transport Hisab
 
-A tenant-isolated MERN SaaS for Indian transport businesses to manage vehicles, trips, income, expenses, parties, drivers, accounting, reports and subscriptions.
+A tenant-isolated MERN SaaS for Indian transport businesses to manage vehicles, trips, income, expenses, parties, drivers and balances.
 
 ## Architecture
 
@@ -16,7 +16,8 @@ A tenant-isolated MERN SaaS for Indian transport businesses to manage vehicles, 
 - Membership roles and tenant authorization
 - Vehicle CRUD with pagination, search and archival
 - Trip creation, editing, soft deletion, search, POD status, and vehicle assignment
-- Freight advance/balance calculations and trip expense totals
+- Route-leg freight, expense, commission and net-balance calculations
+- Pending/cleared balance management and same-route vehicle comparison
 - Responsive dashboard and vehicle UI
 - Central validation and error handling
 - Environment templates and health endpoint
@@ -49,21 +50,21 @@ npm.cmd install
 npm.cmd run build
 ```
 
-Set secure JWT secrets and real MongoDB, CORS, Razorpay, Cloudinary and email values before deployment. Do not commit `.env`.
+Set `NODE_ENV=production`, a reachable MongoDB URI, the deployed frontend origin, and separate random JWT secrets of at least 32 characters before deployment. Production startup rejects missing or placeholder values. Do not commit `.env`.
 
 ### Deploying the API to Vercel
 
-The Express app is exported from `src/app.ts` for Vercel. Configure these environment variables in the Vercel project before deploying:
+Import the repository as a separate Vercel project and set its Root Directory to `server`. Vercel detects the Express app exported from `src/app.ts`; no custom output directory is required. Configure these environment variables in the Vercel project before deploying:
 
 - `NODE_ENV=production`
 - `MONGODB_URI`: a reachable MongoDB connection string (allow Vercel's network access in your MongoDB provider)
 - `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`: separate, long random secrets
 - `CLIENT_URL`: the deployed frontend origin
 
-Use `.env.vercel.example` as a template only. Replace every placeholder with real values before importing it; never commit the completed environment file or share its secrets.
+Use `.env.vercel.example` as a template only. Replace every placeholder with real values before importing it; never commit the completed environment file or share its secrets. Rotate any credentials that were previously copied into that template.
 
 The `/api/health` endpoint does not require a database connection. Other `/api` endpoints connect on demand and return an API error if MongoDB is unavailable.
 
 ## Known limitations
 
-MongoDB must be running for authentication and vehicle operations. Razorpay, Cloudinary and email integrations are deliberately feature-gated until credentials are configured. The remaining trip, ledger, reporting and super-admin modules should be added using the same tenant middleware and Decimal128 accounting conventions.
+MongoDB must be reachable for authentication and protected API operations. The remaining ledger and super-admin modules should use the same tenant middleware and Decimal128 accounting conventions.

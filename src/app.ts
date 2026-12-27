@@ -62,6 +62,13 @@ app.use("/api/transporters", transporterRoutes);
 app.use("/api/drivers", driverRoutes);
 app.use("/api/trips", tripRoutes);
 
+app.use("/api", (_req, res) => {
+  res.status(404).json({
+    success: false,
+    error: { code: "NOT_FOUND", message: "API endpoint not found" }
+  });
+});
+
 app.use(errorHandler);
 
 export default app;
