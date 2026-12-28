@@ -61,6 +61,8 @@ Import the repository as a separate Vercel project and set its Root Directory to
 - `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`: separate, long random secrets
 - `CLIENT_URL`: the deployed frontend origin
 
+The included `api/index.ts` and `vercel.json` route all server requests through the Express app. After changing environment variables, redeploy the API project (do not only redeploy the client).
+
 Use `.env.vercel.example` as a template only. Replace every placeholder with real values before importing it; never commit the completed environment file or share its secrets. Rotate any credentials that were previously copied into that template.
 
 The `/api/health` endpoint does not require a database connection. Other `/api` endpoints connect on demand and return an API error if MongoDB is unavailable.

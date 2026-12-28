@@ -198,6 +198,23 @@ router.post("/:id/clear", requireRole("owner", "admin", "accountant", "manager")
   }
 });
 
+router.patch("/:id/pod", requireRole("owner", "admin", "accountant", "manager"), async (req, res, next) => {
+  try {
+    const podStatus = z.enum(["pending", "delivered", "received", "not_required"]).parse(req.body.podStatus);
+    const trip = await Trip.findOne({
+      _id: req.params.id,
+      tenantId: req.auth!.tenantId,
+      deletedAt: { $exists: false }
+    });
+    if (!trip) throw new AppError(404, "Trip not found", "NOT_FOUND");
+    trip.podStatus = podStatus;
+    await trip.save();
+    return success(res, { podStatus: trip.podStatus });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.delete("/:id", requireRole("owner", "admin"), async (req, res, next) => {
   try {
     const trip = await Trip.findOne({

@@ -9,6 +9,7 @@ const schema = z.object({
     (value) => /^mongodb(?:\+srv)?:\/\//.test(value),
     "MONGODB_URI must be a MongoDB connection string"
   ).optional(),
+  MONGODB_SERVER_SELECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
   JWT_ACCESS_SECRET: z.string().trim().min(1).optional(),
   JWT_REFRESH_SECRET: z.string().trim().min(1).optional(),
   RAZORPAY_KEY_ID: z.string().optional(),
@@ -63,7 +64,14 @@ export function parseEnvironment(source: Record<string, string | undefined>) {
 function getSecret(value: string | undefined, name: string, developmentValue: string, isProduction: boolean) {
   if (!isProduction) return value || developmentValue;
   if (!value || value.length < 32 || /^(replace-with|change-me|your-)/i.test(value)) {
-    throw new Error(`${name} must be a unique, non-placeholder secret of at least 32 characters in production`);
+    const problem = !value
+      ? "is missing"
+      : /^(replace-with|change-me|your-)/i.test(value)
+        ? "is a placeholder"
+        : "is shorter than 32 characters";
+    throw new Error(
+      `${name} ${problem}. Set ${name} in the Vercel project Environment Variables with a unique, non-placeholder secret of at least 32 characters, then redeploy`
+    );
   }
   return value;
 }

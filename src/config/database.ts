@@ -13,7 +13,10 @@ export async function connectDatabase() {
   }
 
   if (!connectionPromise) {
-    connectionPromise = mongoose.connect(env.MONGODB_URI)
+    connectionPromise = mongoose.connect(env.MONGODB_URI, {
+      serverSelectionTimeoutMS: env.MONGODB_SERVER_SELECTION_TIMEOUT_MS,
+      connectTimeoutMS: env.MONGODB_SERVER_SELECTION_TIMEOUT_MS
+    })
       .then(() => {
         console.log("MongoDB connected");
       })

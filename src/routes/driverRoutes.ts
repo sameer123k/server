@@ -15,8 +15,12 @@ const documentImage = z.string().max(700000).refine(
 );
 const driverSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
-  mobile: z.string().trim().min(10).max(20),
+  mobile: z.string().trim().regex(/^[0-9]{10}$/, "Mobile number must be exactly 10 digits"),
   address: z.string().trim().min(2).max(250),
+  joiningDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  salaryAmount: z.coerce.number().nonnegative().optional().default(0),
+  salaryStatus: z.enum(["paid", "pending"]).optional().default("pending"),
+  assignedVehicleId: z.string().refine((value) => !value || mongoose.isValidObjectId(value), "Select a valid vehicle").optional().or(z.literal("")),
   panCardImage: documentImage,
   aadhaarCardImage: documentImage,
   drivingLicenseImage: documentImage,
@@ -69,8 +73,13 @@ router.get("/:id", async (req, res, next) => {
 router.post("/", requireRole("owner", "admin", "accountant", "manager"), async (req, res, next) => {
   try {
     const input = driverSchema.parse(req.body);
-    const driver = await Driver.create({
+    const inputData = {
       ...input,
+      assignedVehicleId: input.assignedVehicleId || null,
+      salaryAmount: String(input.salaryAmount),
+    };
+    const driver = await Driver.create({
+      ...inputData,
       tenantId: req.auth!.tenantId,
       panCardUploaded: Boolean(input.panCardImage),
       aadhaarCardUploaded: Boolean(input.aadhaarCardImage),
@@ -103,7 +112,11 @@ router.patch("/:id", requireRole("owner", "admin", "accountant", "manager"), asy
     }).select("+panCardImage +aadhaarCardImage +drivingLicenseImage");
     if (!driver) throw new AppError(404, "Driver not found", "NOT_FOUND");
 
-    Object.assign(driver, input);
+    Object.assign(driver, {
+      ...input,
+      ...(input.assignedVehicleId !== undefined ? { assignedVehicleId: input.assignedVehicleId || null } : {}),
+      ...(input.salaryAmount !== undefined ? { salaryAmount: String(input.salaryAmount) } : {})
+    });
     if (input.panCardImage !== undefined) driver.panCardUploaded = Boolean(input.panCardImage);
     if (input.aadhaarCardImage !== undefined) driver.aadhaarCardUploaded = Boolean(input.aadhaarCardImage);
     if (input.drivingLicenseImage !== undefined) driver.drivingLicenseUploaded = Boolean(input.drivingLicenseImage);

@@ -10,7 +10,7 @@ router.use(requireAuth);
 
 const vehicleSchema = z.object({
   registrationNumber: z.string().trim().min(3).max(20),
-  vehicleType: z.string().trim().min(2),
+  vehicleType: z.enum(["Open", "Container", "Truck", "Tempo"]),
   model: z.string().optional(),
   make: z.string().optional(),
   purchaseDate: z.string().datetime().optional(),
@@ -18,10 +18,13 @@ const vehicleSchema = z.object({
   ownershipType: z.enum(["Owned", "Attached", "Leased"]).optional(),
   rcNumber: z.string().optional(),
   chassisNumber: z.string().optional(),
+  insuranceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   insuranceExpiry: z.string().datetime().optional(),
   fitnessExpiry: z.string().datetime().optional(),
   permitExpiry: z.string().datetime().optional(),
+  taxRenewalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   pucExpiry: z.string().datetime().optional(),
+  weightPassing: z.string().trim().optional(),
   status: z.enum(["active", "inactive", "maintenance", "archived"]).optional(),
   notes: z.string().optional()
 });
@@ -56,8 +59,12 @@ router.post("/", requireRole("owner", "admin", "accountant", "manager"), async (
     });
     if (exists) throw new AppError(409, "A vehicle with this registration number already exists", "DUPLICATE_VEHICLE");
 
+    const insuranceExpiry = input.insuranceDate
+      ? new Date(new Date(`${input.insuranceDate}T00:00:00Z`).getTime() + 365 * 24 * 60 * 60 * 1000)
+      : undefined;
     const vehicle = await Vehicle.create({
       ...input,
+      insuranceExpiry,
       tenantId: req.auth!.tenantId,
       registrationNumber: input.registrationNumber.toUpperCase(),
       purchasePrice: input.purchasePrice === undefined ? undefined : String(input.purchasePrice)
@@ -90,6 +97,9 @@ router.patch("/:id", requireRole("owner", "admin", "accountant", "manager"), asy
       ...(input.purchasePrice !== undefined ? { purchasePrice: String(input.purchasePrice) } : {})
     };
     Object.assign(vehicle, updates);
+    if (input.insuranceDate) {
+      vehicle.insuranceExpiry = new Date(new Date(`${input.insuranceDate}T00:00:00Z`).getTime() + 365 * 24 * 60 * 60 * 1000);
+    }
     await vehicle.save();
     return success(res, vehicle);
   } catch (error) {

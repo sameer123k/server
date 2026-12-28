@@ -34,7 +34,11 @@ describe("production environment", () => {
     expect(() => parseEnvironment({
       ...productionConfig,
       JWT_ACCESS_SECRET: "short"
-    })).toThrow("JWT_ACCESS_SECRET must be a unique, non-placeholder secret");
+    })).toThrow("JWT_ACCESS_SECRET is shorter than 32 characters");
+    expect(() => parseEnvironment({
+      ...productionConfig,
+      JWT_ACCESS_SECRET: "replace-with-a-real-access-secret-that-is-at-least-32-chars"
+    })).toThrow("JWT_ACCESS_SECRET is a placeholder");
     expect(() => parseEnvironment({
       ...productionConfig,
       JWT_REFRESH_SECRET: productionConfig.JWT_ACCESS_SECRET

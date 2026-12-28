@@ -12,7 +12,7 @@ router.use(requireAuth);
 const transporterSchema = z.object({
   transportName: z.string().trim().min(2).max(120),
   transporterName: z.string().trim().min(2).max(100),
-  mobile: z.string().trim().min(10).max(20),
+  mobile: z.string().trim().regex(/^[0-9]{10}$/, "Mobile number must be exactly 10 digits"),
   businessCardImage: z.string().max(700000).refine(
     (value) => value === "" || /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value),
     "Business card must be a JPG, PNG or WebP data URL"

@@ -23,15 +23,15 @@ const router = Router();
 const registerSchema = z.object({
   name: z.string().min(2),
   email: z.string().email(),
-  mobile: z.string().min(10),
+  mobile: z.string().trim().regex(/^[0-9]{10}$/, "Mobile number must be exactly 10 digits"),
   password: z.string().min(8),
   businessName: z.string().min(2),
   ownerName: z.string().min(2),
   address: z.string().optional(),
   state: z.string().optional(),
   city: z.string().optional(),
-  pinCode: z.string().optional(),
-  gstin: z.string().optional(),
+  pinCode: z.string().trim().refine((value) => value === "" || /^[0-9]{6}$/.test(value), "PIN code must be 6 digits").optional(),
+  gstin: z.string().trim().refine((value) => value === "" || /^[A-Za-z0-9]{15}$/.test(value), "GSTIN must be 15 characters").optional(),
   businessType: z.string().optional()
 });
 
@@ -101,7 +101,7 @@ const loginSchema = z.object({
 const profileSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(254),
-  mobile: z.string().trim().min(10).max(20),
+  mobile: z.string().trim().regex(/^[0-9]{10}$/, "Mobile number must be exactly 10 digits"),
   profileImage: z.string().max(700000).refine(
     (value) => value === "" || /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value),
     "Profile image must be a JPG, PNG or WebP data URL"
@@ -111,8 +111,8 @@ const profileSchema = z.object({
   address: z.string().trim().max(200),
   city: z.string().trim().max(80),
   state: z.string().trim().max(80),
-  pinCode: z.string().trim().max(12),
-  gstin: z.string().trim().max(20)
+  pinCode: z.string().trim().refine((value) => value === "" || /^[0-9]{6}$/.test(value), "PIN code must be 6 digits"),
+  gstin: z.string().trim().refine((value) => value === "" || /^[A-Za-z0-9]{15}$/.test(value), "GSTIN must be 15 characters")
 });
 
 router.patch("/profile", requireAuth, async (req, res, next) => {
