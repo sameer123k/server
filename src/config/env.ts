@@ -5,6 +5,7 @@ const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(5000),
   CLIENT_URL: z.string().trim().url().transform((value) => new URL(value).origin).optional(),
+  SUPER_ADMIN_CLIENT_URL: z.string().trim().url().transform((value) => new URL(value).origin).optional(),
   MONGODB_URI: z.string().trim().min(1).refine(
     (value) => /^mongodb(?:\+srv)?:\/\//.test(value),
     "MONGODB_URI must be a MongoDB connection string"
@@ -12,6 +13,8 @@ const schema = z.object({
   MONGODB_SERVER_SELECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
   JWT_ACCESS_SECRET: z.string().trim().min(1).optional(),
   JWT_REFRESH_SECRET: z.string().trim().min(1).optional(),
+  SUPER_ADMIN_EMAIL: z.string().trim().email().optional(),
+  SUPER_ADMIN_PASSWORD_HASH: z.string().trim().optional(),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional()
@@ -47,6 +50,7 @@ export function parseEnvironment(source: Record<string, string | undefined>) {
       ? requiredProductionValue("CLIENT_URL")
       : "http://localhost:5173"
   );
+  const superAdminClientUrl = parsed.SUPER_ADMIN_CLIENT_URL || clientUrl;
   const clientHostname = new URL(clientUrl).hostname;
   if (isProduction && (clientHostname === "localhost" || clientHostname === "127.0.0.1")) {
     throw new Error("CLIENT_URL must use the deployed frontend origin in production");
@@ -55,6 +59,7 @@ export function parseEnvironment(source: Record<string, string | undefined>) {
   return {
     ...parsed,
     CLIENT_URL: clientUrl,
+    SUPER_ADMIN_CLIENT_URL: superAdminClientUrl,
     MONGODB_URI: mongoUri,
     JWT_ACCESS_SECRET: accessSecret,
     JWT_REFRESH_SECRET: refreshSecret

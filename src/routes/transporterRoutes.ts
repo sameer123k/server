@@ -5,9 +5,13 @@ import { requireAuth, requireRole } from "../middlewares/auth";
 import { Transporter } from "../models/Transporter";
 import { AppError } from "../utils/AppError";
 import { success } from "../utils/api";
+import { requireModule } from "../middlewares/moduleAccess";
+import { requireActiveSubscription } from "../middlewares/subscription";
 
 const router = Router();
 router.use(requireAuth);
+router.use(requireModule("transporters"));
+router.use(requireActiveSubscription);
 
 const transporterSchema = z.object({
   transportName: z.string().trim().min(2).max(120),

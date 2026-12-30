@@ -10,6 +10,12 @@ const userSchema = new Schema(
     refreshTokenHash: { type: String, select: false },
     emailVerifiedAt: Date,
     isActive: { type: Boolean, default: true },
+    accountStatus: {
+      type: String,
+      enum: ["active", "inactive", "blocked"],
+      default: "active"
+    },
+    lastActivityAt: Date,
     lastLoginAt: Date
   },
   { timestamps: true }

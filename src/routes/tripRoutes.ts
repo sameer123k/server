@@ -11,9 +11,13 @@ import { Vehicle } from "../models/Vehicle";
 import { AppError } from "../utils/AppError";
 import { success } from "../utils/api";
 import { calculateTransporterBalance } from "../utils/tripFinance";
+import { requireModule } from "../middlewares/moduleAccess";
+import { requireActiveSubscription } from "../middlewares/subscription";
 
 const router = Router();
 router.use(requireAuth);
+router.use(requireModule("trips"));
+router.use(requireActiveSubscription);
 
 const money = z.string().regex(/^\d{1,12}(?:\.\d{1,2})?$/, "Enter a valid non-negative amount");
 const routeLegSchema = z.object({

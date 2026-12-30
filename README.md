@@ -70,3 +70,8 @@ The `/api/health` endpoint does not require a database connection. Other `/api` 
 ## Known limitations
 
 MongoDB must be reachable for authentication and protected API operations. The remaining ledger and super-admin modules should use the same tenant middleware and Decimal128 accounting conventions.
+# Transport Hisab API
+
+Owner-only super-admin access uses `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD_HASH`.
+Set these values in the server environment before starting the API. Generate the hash
+with bcrypt using 12 rounds; there is no public super-admin registration endpoint.

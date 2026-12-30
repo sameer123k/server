@@ -17,6 +17,12 @@ import {
 } from "../services/authService";
 import { env } from "../config/env";
 import { requireAuth } from "../middlewares/auth";
+import { LoginActivity } from "../models/LoginActivity";
+import { UserSession } from "../models/UserSession";
+import { SoftwareSettings } from "../models/SoftwareSettings";
+import { AdminNotification } from "../models/AdminNotification";
+import { BlockedLoginEmail } from "../models/BlockedLoginEmail";
+import { Subscription } from "../models/Subscription";
 
 const router = Router();
 
@@ -38,6 +44,10 @@ const registerSchema = z.object({
 router.post("/register", async (req, res, next) => {
   try {
     const input = registerSchema.parse(req.body);
+    const settings = await SoftwareSettings.findOne().lean();
+    if (settings && settings.allowRegistration === false) {
+      throw new AppError(403, "New account registration is temporarily disabled", "REGISTRATION_DISABLED");
+    }
     if (await User.findOne({ email: input.email.toLowerCase() })) {
       throw new AppError(409, "An account with this email already exists", "EMAIL_EXISTS");
     }
@@ -69,6 +79,17 @@ router.post("/register", async (req, res, next) => {
         tenantId: business[0]._id,
         userId: user[0]._id,
         role: "owner"
+      }], { session });
+
+      const now = new Date();
+      const trialDurationDays = settings?.trialDurationDays || 7;
+      await Subscription.create([{
+        tenantId: business[0]._id,
+        status: "trial",
+        startAt: now,
+        expiresAt: new Date(now.getTime() + trialDurationDays * 24 * 60 * 60 * 1000),
+        trialUsed: true,
+        truckLimit: 5
       }], { session });
 
       await session.commitTransaction();
@@ -166,9 +187,77 @@ router.patch("/profile", requireAuth, async (req, res, next) => {
 router.post("/login", async (req, res, next) => {
   try {
     const input = loginSchema.parse(req.body);
-    const user = await User.findOne({ email: input.email.toLowerCase(), isActive: true }).select("+passwordHash +refreshTokenHash");
+    const normalizedEmail = input.email.toLowerCase();
+    const blockedEmail = await BlockedLoginEmail.findOne({ email: normalizedEmail }).lean();
+    if (blockedEmail) {
+      await LoginActivity.create({
+        email: normalizedEmail,
+        success: false,
+        reason: "EMAIL_BLOCKED",
+        ipAddress: req.ip || "",
+        userAgent: req.get("user-agent") || ""
+      });
+      throw new AppError(403, "This email address is blocked", "EMAIL_BLOCKED");
+    }
+    const user = await User.findOne({ email: input.email.toLowerCase() }).select("+passwordHash +refreshTokenHash");
     if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
+      const ipAddress = req.ip || "";
+      const userAgent = req.get("user-agent") || "";
+      const normalizedEmail = input.email.toLowerCase();
+      const failedWindowStart = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const previousFailedAttempts = await LoginActivity.countDocuments({
+        email: normalizedEmail,
+        success: false,
+        createdAt: { $gte: failedWindowStart }
+      });
+      const failedAttempts = previousFailedAttempts + 1;
+
+      if (failedAttempts >= 3) {
+        const existingAlert = await AdminNotification.findOne({
+          type: "security_alert",
+          email: normalizedEmail,
+          createdAt: { $gte: failedWindowStart }
+        }).sort({ createdAt: -1 });
+        const alertMessage = `${normalizedEmail} has ${failedAttempts} failed login attempts in the last 24 hours.`;
+        if (existingAlert) {
+          existingAlert.attempts = failedAttempts;
+          existingAlert.readAt = undefined;
+          existingAlert.reviewedAt = undefined;
+          existingAlert.ipAddress = ipAddress;
+          existingAlert.userAgent = userAgent;
+          existingAlert.message = alertMessage;
+          await existingAlert.save();
+        } else {
+          await AdminNotification.create({
+            type: "security_alert",
+            title: "Repeated failed login attempts",
+            message: alertMessage,
+            email: normalizedEmail,
+            ipAddress,
+            userAgent,
+            attempts: failedAttempts
+          });
+        }
+      }
+      await LoginActivity.create({
+        email: input.email,
+        success: false,
+        reason: "INVALID_CREDENTIALS",
+        ipAddress: req.ip || "",
+        userAgent: req.get("user-agent") || ""
+      });
       throw new AppError(401, "Invalid email or password", "INVALID_CREDENTIALS");
+    }
+    if (!user.isActive || user.accountStatus === "blocked" || user.accountStatus === "inactive") {
+      await LoginActivity.create({
+        userId: user._id,
+        email: user.email,
+        success: false,
+        reason: "ACCOUNT_INACTIVE",
+        ipAddress: req.ip || "",
+        userAgent: req.get("user-agent") || ""
+      });
+      throw new AppError(403, "This account is inactive or blocked", "ACCOUNT_INACTIVE");
     }
 
     const membership = await Membership.findOne({ userId: user._id, isActive: true }).sort({ createdAt: 1 });
@@ -179,11 +268,26 @@ router.post("/login", async (req, res, next) => {
     const refreshToken = createRefreshToken(String(user._id), tenantId);
     user.refreshTokenHash = hashRefreshToken(refreshToken);
     user.lastLoginAt = new Date();
+    user.lastActivityAt = new Date();
     const [business] = await Promise.all([
       Business.findById(tenantId),
       user.save()
     ]);
+    await UserSession.create({
+      userId: user._id,
+      refreshTokenHash: hashRefreshToken(refreshToken),
+      ipAddress: req.ip || "",
+      userAgent: req.get("user-agent") || "",
+      lastSeenAt: new Date()
+    });
     setCookies(res, accessToken, refreshToken);
+    await LoginActivity.create({
+      userId: user._id,
+      email: user.email,
+      success: true,
+      ipAddress: req.ip || "",
+      userAgent: req.get("user-agent") || ""
+    });
 
     return success(res, {
       user: {
@@ -217,9 +321,17 @@ router.post("/refresh", async (req, res, next) => {
     const token = req.cookies?.refreshToken;
     if (!token) throw new AppError(401, "Session expired", "UNAUTHORIZED");
     const payload = await verifyRefreshToken(token);
+    const user = await User.findById(payload.sub).select("isActive accountStatus");
+    if (!user || !user.isActive || user.accountStatus === "blocked" || user.accountStatus === "inactive") {
+      throw new AppError(403, "Account is not active", "ACCOUNT_INACTIVE");
+    }
     const accessToken = createAccessToken(payload.sub, payload.tenantId);
     const refreshToken = createRefreshToken(payload.sub, payload.tenantId);
     await User.updateOne({ _id: payload.sub }, { refreshTokenHash: hashRefreshToken(refreshToken) });
+    await UserSession.updateOne(
+      { userId: payload.sub, refreshTokenHash: hashRefreshToken(token), revokedAt: { $exists: false } },
+      { refreshTokenHash: hashRefreshToken(refreshToken), lastSeenAt: new Date() }
+    );
     setCookies(res, accessToken, refreshToken);
     return success(res, { refreshed: true });
   } catch (error) {
@@ -236,6 +348,10 @@ router.post("/logout", async (req, res, next) => {
         await User.updateOne(
           { _id: payload.sub, refreshTokenHash: hashRefreshToken(refreshToken) },
           { $unset: { refreshTokenHash: 1 } }
+        );
+        await UserSession.updateMany(
+          { userId: payload.sub, refreshTokenHash: hashRefreshToken(refreshToken), revokedAt: { $exists: false } },
+          { revokedAt: new Date() }
         );
       } catch (error) {
         if (!(error instanceof jwt.JsonWebTokenError)) throw error;

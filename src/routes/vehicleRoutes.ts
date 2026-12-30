@@ -4,9 +4,13 @@ import { Vehicle } from "../models/Vehicle";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { AppError } from "../utils/AppError";
 import { success } from "../utils/api";
+import { requireModule } from "../middlewares/moduleAccess";
+import { requireActiveSubscription } from "../middlewares/subscription";
 
 const router = Router();
 router.use(requireAuth);
+router.use(requireModule("vehicles"));
+router.use(requireActiveSubscription);
 
 const vehicleSchema = z.object({
   registrationNumber: z.string().trim().min(3).max(20),
@@ -53,6 +57,13 @@ router.get("/", async (req, res, next) => {
 router.post("/", requireRole("owner", "admin", "accountant", "manager"), async (req, res, next) => {
   try {
     const input = vehicleSchema.parse(req.body);
+    const activeVehicleCount = await Vehicle.countDocuments({
+      tenantId: req.auth!.tenantId,
+      archivedAt: { $exists: false }
+    });
+    if (activeVehicleCount >= req.subscription!.truckLimit) {
+      throw new AppError(409, `Your plan allows ${req.subscription!.truckLimit} trucks. Upgrade your plan to add more.`, "TRUCK_LIMIT_REACHED");
+    }
     const exists = await Vehicle.findOne({
       tenantId: req.auth!.tenantId,
       registrationNumber: input.registrationNumber.toUpperCase()
