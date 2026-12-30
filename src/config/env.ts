@@ -15,6 +15,7 @@ const schema = z.object({
   JWT_REFRESH_SECRET: z.string().trim().min(1).optional(),
   SUPER_ADMIN_EMAIL: z.string().trim().email().optional(),
   SUPER_ADMIN_PASSWORD_HASH: z.string().trim().optional(),
+  SUPER_ADMIN_RECOVERY_CODE: z.string().trim().min(32).optional(),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional()

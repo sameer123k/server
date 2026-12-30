@@ -72,6 +72,32 @@ router.post("/auth/login", async (req, res, next) => {
   }
 });
 
+router.post("/auth/recover", async (req, res, next) => {
+  try {
+    const input = z.object({
+      email: z.string().trim().email(),
+      recoveryCode: z.string().trim().min(32),
+      newPassword: z.string().min(8)
+    }).parse(req.body);
+    if (!env.SUPER_ADMIN_RECOVERY_CODE ||
+      input.recoveryCode !== env.SUPER_ADMIN_RECOVERY_CODE) {
+      throw new AppError(401, "Invalid recovery code", "INVALID_RECOVERY_CODE");
+    }
+    const admin = await SuperAdmin.findOne({ email: input.email.toLowerCase() })
+      .select("+passwordHash +refreshTokenHash");
+    if (!admin || !admin.isActive) {
+      throw new AppError(401, "Invalid recovery request", "INVALID_RECOVERY_REQUEST");
+    }
+    admin.passwordHash = await bcrypt.hash(input.newPassword, 12);
+    admin.refreshTokenHash = undefined;
+    await admin.save();
+    clearCookies(res);
+    return success(res, { recovered: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post("/auth/refresh", async (req, res, next) => {
   try {
     const token = req.cookies?.superRefreshToken;
@@ -107,6 +133,38 @@ router.post("/auth/logout", requireSuperAdmin, async (req, res, next) => {
 
 router.get("/auth/me", requireSuperAdmin, (req, res) => {
   success(res, { admin: req.superAdmin });
+});
+
+router.put("/auth/account", requireSuperAdmin, async (req, res, next) => {
+  try {
+    const input = z.object({
+      currentPassword: z.string().min(1),
+      email: z.string().trim().email().optional(),
+      newPassword: z.string().min(8).optional()
+    }).refine((value) => value.email || value.newPassword, {
+      message: "Email or new password is required"
+    }).parse(req.body);
+    const admin = await SuperAdmin.findById(req.superAdmin!.id).select("+passwordHash +refreshTokenHash");
+    if (!admin || !admin.isActive ||
+      !(await bcrypt.compare(input.currentPassword, admin.passwordHash))) {
+      throw new AppError(401, "Current password is incorrect", "INVALID_CREDENTIALS");
+    }
+    if (input.email && input.email.toLowerCase() !== admin.email) {
+      const existing = await SuperAdmin.findOne({ email: input.email.toLowerCase() });
+      if (existing) throw new AppError(409, "Email is already in use", "EMAIL_IN_USE");
+      admin.email = input.email.toLowerCase();
+    }
+    if (input.newPassword) admin.passwordHash = await bcrypt.hash(input.newPassword, 12);
+    admin.refreshTokenHash = undefined;
+    await admin.save();
+    clearCookies(res);
+    return success(res, {
+      updated: true,
+      admin: { id: admin._id, name: admin.name, email: admin.email }
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.use(requireSuperAdmin);
